@@ -1,0 +1,10 @@
+.git
+.venv
+CORPUS CODEFEST AD ASTRA 2026
+work
+tmp
+entrega/base_vectorial
+entrega/resultados.jsonl
+entrega/informe_tecnico.pdf
+**/__pycache__
+**/*.pyc
