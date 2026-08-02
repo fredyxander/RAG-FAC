@@ -1,0 +1,9 @@
+{
+  "model": "intfloat/multilingual-e5-base",
+  "dimension": 768,
+  "index_type": "IndexFlatIP",
+  "normalized": true,
+  "passage_prefix": "passage: ",
+  "query_prefix": "query: ",
+  "chunks": 375233
+}

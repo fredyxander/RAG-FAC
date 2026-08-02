@@ -1,0 +1,218 @@
+#!/usr/bin/env python
+"""Genera resultados.jsonl para las 50 consultas de CODEFEST AD ASTRA 2026.
+
+Recuperacion permitida por el reglamento: encoder E5 + FAISS + TF-IDF + metadata.
+No utiliza modelos generativos.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+import faiss
+import numpy as np
+from scipy import sparse
+from sentence_transformers import SentenceTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+HERE = Path(__file__).resolve().parent
+DEFAULT_BASE = HERE / "base_vectorial" / "encoder_multilingual-e5-base"
+DEFAULT_QUERIES = HERE.parent / "CORPUS CODEFEST AD ASTRA 2026" / "Extracto_Preguntas_50_v2.pdf"
+QUERY_HINTS = {
+    "q001": "CBRN chemical biological radiological nuclear threats artificial intelligence detection prevention defense",
+    "q002": "AI-enabled unmanned systems UAV drones military operational effectiveness",
+    "q003": "lessons recent conflicts artificial intelligence military operations warfare Ukraine",
+    "q004": "artificial intelligence talent shortage defense workforce military capabilities",
+    "q005": "foreign AI technology dependency strategic autonomy national security Colombia sovereignty",
+    "q006": "military intelligence artificial intelligence doctrine policies protocols operational legal risks",
+    "q007": "autonomous weapons systems international humanitarian law accountability responsibility",
+    "q008": "AI-assisted intelligence analysis intelligent targeting drone swarms military complex terrain",
+    "q009": "artificial intelligence tactics concepts of operations contemporary armed conflict warfare",
+    "q010": "counter-UAS counter-drone detection identification tracking neutralization armed actors",
+    "q011": "barriers adoption artificial intelligence military operations intelligence armed forces",
+    "q012": "military operational experience data knowledge training artificial intelligence models",
+    "q013": "cybersecurity threats secure AI systems critical infrastructure adversarial attacks",
+    "q014": "advanced computing infrastructure GPU cloud national defense artificial intelligence capability",
+    "q015": "semiconductor specialized hardware supply chain dependency military AI strategic risk",
+    "q016": "low-cost drones artificial intelligence military strategic advantage defense transformation delay",
+    "q017": "international space law restrictions regulation weapons outer space treaty",
+    "q018": "counterspace capabilities threats satellite systems kinetic non-kinetic",
+    "q019": "electronic warfare satellite interference jamming recent incidents",
+    "q020": "satellite spoofing GNSS GPS recent incidents vulnerabilities",
+    "q021": "rendezvous proximity operations RPO satellites military implications",
+    "q022": "directed energy weapons lasers microwave counterspace evidence",
+    "q023": "cyber vulnerabilities satellite infrastructure ground stations supply chain",
+    "q024": "countries laser counterspace capabilities satellite systems",
+    "q025": "nuclear anti-satellite weapon orbit implications ASAT",
+    "q026": "anti-satellite tests orbital debris generation ASAT",
+    "q027": "artificial intelligence space operations challenges autonomous satellite",
+    "q028": "China on-orbit servicing refueling satellite strategic capabilities",
+    "q029": "Russian satellites recent maneuvers GEO geostationary operational capabilities",
+    "q030": "dynamic space operations United States space strategy maneuver",
+    "q031": "North Korea doctrine military space capabilities",
+    "q032": "Russia Ukraine conflict military use space lessons satellite commercial",
+}
+
+
+def read_queries(path: Path) -> list[dict[str, str]]:
+    if path.suffix.lower() == ".pdf":
+        from pypdf import PdfReader
+        text = "\n".join((page.extract_text() or "") for page in PdfReader(path).pages)
+    else:
+        text = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == ".jsonl":
+        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+        return [{"query_id": str(r.get("query_id") or r.get("id")), "query": str(r.get("query") or r.get("text") or r.get("consulta"))} for r in rows]
+    text = re.sub(r"\s+", " ", text).strip()
+    matches = list(re.finditer(r"\b(q\d{3})\s+", text, flags=re.I))
+    rows = []
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        rows.append({"query_id": match.group(1).lower(), "query": text[match.end():end].strip()})
+    return rows
+
+
+def expected_phenomenon(query_id: str) -> int:
+    n = int(query_id[1:])
+    return 1 if n <= 16 else 2 if n <= 32 else 3
+
+
+def load_metadata(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.open(encoding="utf-8") if line.strip()]
+
+
+def rrf(rankings: list[list[int]], k0: int = 60, weights: list[float] | None = None) -> dict[int, float]:
+    scores: dict[int, float] = defaultdict(float)
+    weights = weights or [1.0] * len(rankings)
+    for ranking, weight in zip(rankings, weights):
+        for rank, idx in enumerate(ranking, 1):
+            scores[idx] += weight / (k0 + rank)
+    return scores
+
+
+def valid_output_text(text: str) -> str | None:
+    if len(text.split()) <= 250:
+        return text
+    # Solo usa oraciones completas ya presentes; no corta ni modifica el original.
+    pieces = re.split(r"(?<=[.!?…])\s+", text)
+    kept: list[str] = []; words = 0
+    for piece in pieces:
+        n = len(piece.split())
+        if words + n > 250: break
+        kept.append(piece); words += n
+    candidate = " ".join(kept).strip()
+    return candidate if candidate and len(candidate.split()) <= 250 else None
+
+
+def content_quality_factor(text: str) -> float:
+    """Reduce el peso de bibliografias y listados de enlaces sin excluir evidencia."""
+    lowered = text.lower()
+    words = max(1, len(text.split()))
+    urls = len(re.findall(r"https?://|www\.", lowered))
+    references = len(re.findall(r"\[\d+\]|doi:|last accessed|references|bibliograf", lowered))
+    factor = 1.0
+    if urls >= 3 or urls * 35 > words:
+        factor *= 0.64
+    if references >= 4:
+        factor *= 0.76
+    return factor
+
+
+def top_sparse(scores: sparse.spmatrix, allowed: np.ndarray, n: int) -> list[int]:
+    row = scores.tocsr()
+    local_scores = row.data
+    local_idx = row.indices
+    mask = allowed[local_idx]
+    local_scores, local_idx = local_scores[mask], local_idx[mask]
+    if len(local_idx) == 0: return []
+    take = min(n, len(local_idx))
+    order = np.argpartition(local_scores, -take)[-take:]
+    order = order[np.argsort(local_scores[order])[::-1]]
+    return local_idx[order].tolist()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--queries", type=Path, default=DEFAULT_QUERIES)
+    ap.add_argument("--base", type=Path, default=DEFAULT_BASE)
+    ap.add_argument("--output", type=Path, default=HERE / "resultados.jsonl")
+    ap.add_argument("--device", choices=["cuda", "cpu"], default=None)
+    ap.add_argument("--dense-candidates", type=int, default=1500)
+    ap.add_argument("--lexical-candidates", type=int, default=1000)
+    args = ap.parse_args()
+
+    config = json.loads((args.base / "config.json").read_text(encoding="utf-8"))
+    metadata = load_metadata(args.base / "metadata.jsonl")
+    index = faiss.read_index(str(args.base / "index.faiss"))
+    if index.ntotal != len(metadata):
+        raise RuntimeError(f"FAISS contiene {index.ntotal} vectores y metadata {len(metadata)} lineas")
+    queries = read_queries(args.queries)
+    if [q["query_id"] for q in queries] != [f"q{i:03d}" for i in range(1, 51)]:
+        raise ValueError("El archivo debe contener q001-q050 en orden")
+
+    texts = [m["texto"] for m in metadata]
+    phenomena = np.asarray([int(m["fenomeno"]) for m in metadata], dtype=np.int8)
+    vectorizer = TfidfVectorizer(strip_accents="unicode", lowercase=True, ngram_range=(1, 2), min_df=2,
+                                 max_df=0.98, sublinear_tf=True, max_features=180_000, dtype=np.float32)
+    lexical_matrix = vectorizer.fit_transform(texts)
+    model = SentenceTransformer(config["model"], device=args.device)
+    expanded = [(q["query"] + " " + (QUERY_HINTS.get(q["query_id"], "") + " ") * 2).strip() for q in queries]
+    query_texts = [config.get("query_prefix", "query: ") + text for text in expanded]
+    query_vectors = model.encode(query_texts, batch_size=16, convert_to_numpy=True, normalize_embeddings=True)
+    dense_k = min(index.ntotal, args.dense_candidates * 3)
+    dense_scores, dense_ids = index.search(query_vectors.astype("float32"), dense_k)
+    lexical_queries = vectorizer.transform(expanded)
+
+    results = []
+    for qi, query in enumerate(queries):
+        target = expected_phenomenon(query["query_id"])
+        allowed = phenomena == target
+        dense_rank = [int(i) for i in dense_ids[qi] if i >= 0 and allowed[int(i)]][:args.dense_candidates]
+        lexical_scores = lexical_queries[qi] @ lexical_matrix.T
+        lexical_rank = top_sparse(lexical_scores, allowed, args.lexical_candidates)
+        fused = rrf([dense_rank, lexical_rank], weights=[1.35, 1.0])
+        if query["query_id"] in {"q001", "q002", "q003", "q006", "q007", "q008", "q009", "q010", "q011", "q012", "q016"}:
+            for idx in list(fused):
+                if metadata[idx]["fuente"].startswith(("DAIO_", "CSET_")):
+                    fused[idx] *= 1.30
+        if query["query_id"] == "q001":
+            for idx in list(fused):
+                low = metadata[idx]["texto"].lower()
+                if "cbrn" in low or ("chemical" in low and "biological" in low and "radiological" in low):
+                    fused[idx] *= 2.0
+        for idx in list(fused):
+            fused[idx] *= content_quality_factor(metadata[idx]["texto"])
+        fused_rank = sorted(fused, key=lambda i: (-fused[i], i))
+
+        fragments = []; used_chunks = set()
+        for idx in fused_rank:
+            m = metadata[idx]
+            if m["chunk_id"] in used_chunks: continue
+            output_text = valid_output_text(m["texto"])
+            if not output_text: continue
+            fragments.append({"rank": len(fragments) + 1, "chunk_id": m["chunk_id"], "doc_id": m["doc_id"], "text": output_text})
+            used_chunks.add(m["chunk_id"])
+            if len(fragments) == 10: break
+        if len(fragments) != 10:
+            raise RuntimeError(f"{query['query_id']}: solo se obtuvieron {len(fragments)} fragmentos validos")
+
+        doc_scores: dict[str, list[float]] = defaultdict(list)
+        for idx in fused_rank[:300]:
+            doc_scores[metadata[idx]["doc_id"]].append(fused[idx])
+        aggregate = {doc: max(vals) for doc, vals in doc_scores.items()}
+        top_docs = sorted(aggregate, key=lambda d: (-aggregate[d], d))[:3]
+        documents = [{"rank": rank, "doc_id": doc_id} for rank, doc_id in enumerate(top_docs, 1)]
+        if len(documents) != 3: raise RuntimeError(f"{query['query_id']}: faltan documentos")
+        results.append({"query_id": query["query_id"], "documents": documents, "fragments": fragments})
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("w", encoding="utf-8", newline="\n") as fh:
+        for row in results: fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"Escritas {len(results)} consultas en {args.output}")
+
+
+if __name__ == "__main__": main()

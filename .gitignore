@@ -1,0 +1,11 @@
+.venv/
+.ruff_cache/
+CORPUS CODEFEST AD ASTRA 2026/
+work/
+tmp/
+__pycache__/
+*.pyc
+.env
+entrega/base_vectorial/**/index.faiss
+entrega/base_vectorial/**/metadata.jsonl
+entrega/__pycache__/
