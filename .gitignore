@@ -6,6 +6,6 @@ tmp/
 __pycache__/
 *.pyc
 .env
-entrega/base_vectorial/**/index.faiss
-entrega/base_vectorial/**/metadata.jsonl
+# entrega/base_vectorial/**/index.faiss
+# entrega/base_vectorial/**/metadata.jsonl
 entrega/__pycache__/
