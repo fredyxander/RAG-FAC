@@ -55,7 +55,7 @@ class Report(BaseDocTemplate):
         canvas.setStrokeColor(colors.HexColor("#CBD5E1")); canvas.line(1.7*cm, 1.12*cm, w-1.7*cm, 1.12*cm)
         canvas.setFillColor(GRAY); canvas.setFont("Helvetica", 8)
         canvas.drawString(1.7*cm, 0.72*cm, "Base de conocimiento vectorial reproducible")
-        canvas.drawRightString(w-1.7*cm, 0.72*cm, f"{doc.page} / 7")
+        canvas.drawRightString(w-1.7*cm, 0.72*cm, f"pág. {doc.page}")
         canvas.restoreState()
 
 
@@ -101,7 +101,7 @@ def build():
                                                      ("BACKGROUND",(0,0),(-1,-1),LIGHT),("TOPPADDING",(0,0),(-1,0),12),("BOTTOMPADDING",(0,1),(-1,1),12)]),
               Spacer(1, 0.7*cm), p("Propósito", "H2x"),
               p("Construir una infraestructura de recuperación exacta, multilingüe y trazable a partir del corpus oficial. El entregable incluye un índice FAISS serializado, metadata alineada uno a uno, resultados para q001–q050 y un generador reproducible sin modelos generativos."),
-              Spacer(1, 1.2*cm), p("Versión 1.1  |  2 de agosto de 2026", "Smallx"), PageBreak()]
+              Spacer(1, 1.2*cm), p("Versión 1.2  |  10 de agosto de 2026", "Smallx"), PageBreak()]
 
     story += section(1, "Arquitectura y decisiones")
     story += [p("La solución sigue una cadena determinista. Cada archivo listado en <i>Indice_Datos_Codefest.xlsx</i> conserva el DOC_ID oficial; la línea <i>i</i> de metadata corresponde exactamente al vector <i>i</i> del índice."),
@@ -172,12 +172,16 @@ def build():
                           ["1","Lectura estricta de q001–q050 y detección del fenómeno según el bloque oficial de consultas."],
                           ["2","Búsqueda densa en FAISS y post-filtro por metadata fenomeno."],
                           ["3","Búsqueda TF-IDF sobre el mismo corpus y el mismo post-filtro."],
-                          ["4","Fusión RRF, selección de 10 chunks válidos y conservación del texto original."],
+                          ["4","Fusión RRF, factor de calidad de contenido y deduplicación por texto normalizado."],
                           ["5","Agregación documental por la mejor evidencia de cada documento."],
                           ["6","Emisión de exactamente 3 documentos y 10 fragmentos por consulta."]], [2.0*cm,13.6*cm]),
-              p("Cumplimiento de restricciones", "H2x")]
+              p("Post-filtros de calidad sobre texto y metadata", "H2x")]
+    story += bullets(["<b>Factor de calidad de contenido:</b> penaliza determinísticamente fragmentos cuyo texto es bibliografía o notas al pie (densidad de URLs y marcadores de cita), disclaimers legales, tablas de contenido o texto corrupto de extracción. Opera solo sobre el campo texto; no interviene ningún modelo.",
+                      "<b>Deduplicación por texto normalizado:</b> el corpus oficial contiene ediciones casi idénticas del mismo informe con DOC_ID distinto (p. ej. ILIA_2023.pdf y ILIA_esp-compressed.pdf); un mismo párrafo no ocupa dos posiciones del top-10.",
+                      "<b>Prioridad de fuente (F1):</b> en consultas de IA militar se aplica un factor 1,30 a los observatorios de defensa DAIO/CSET vía metadata fuente. Compensa el sesgo del componente léxico, que empareja consultas en español casi exclusivamente con documentos en español y subrepresenta la evidencia en inglés."])
+    story += [p("Cumplimiento de restricciones", "H2x")]
     story += bullets(["No se usan GPT, LLaMA ni ningún decoder en ingesta, reranking, filtrado o consulta.",
-                      "El filtro por fenómeno opera exclusivamente sobre metadata permitida.",
+                      "El filtro por fenómeno y los post-filtros operan exclusivamente sobre vectores, puntuaciones y metadata.",
                       "Cada texto de salida contiene como máximo 250 palabras y mantiene su chunk_id original.",
                       "El orden final es determinista ante el mismo corpus, dependencias y modelo."])
     story += [PageBreak()]
@@ -190,8 +194,10 @@ def build():
                       "Presencia y tipos lógicos de doc_id, chunk_id, fuente, formato, fenomeno, posicion, num_tokens y texto.",
                       "50 líneas en orden q001–q050; ranks consecutivos; 3 documentos y 10 fragmentos exactos.",
                       "Límite de 250 palabras por fragmento y reapertura del PDF técnico tras renderizado."])
-    story += [p("Limitaciones conocidas", "H2x"),
-              p("El orden de lectura de PDF multicolumna y el OCR pueden introducir ruido. Algunos archivos del inventario pueden carecer de contenido legible; quedan registrados explícitamente y no generan vectores vacíos. TF-IDF se reconstruye al ejecutar el generador, lo que aumenta el tiempo inicial pero evita artefactos propietarios adicionales. No se dispone de ground truth público, por lo que la calidad se valida por consistencia, trazabilidad y pruebas de recuperación, no por NDCG/F1 reales."),
+    story += [p("Validación de calidad de recuperación", "H2x"),
+              p("Se realizó una revisión humana de las 50 consultas contra el corpus (docs/validacion_manual.md) y se construyó un mini ground truth manual de 12 consultas anotadas de forma independiente contra el inventario oficial y el catálogo de fuentes (docs/mini_gt.json), con un evaluador automático (src/evaluar_mini_gt.py) que mide aciertos de documentos en el top-3 y procedencia de fragmentos en el top-10. Este ejercicio motivó la deduplicación por texto y el factor de calidad de contenido descritos en la Sección 5, y permite comparar iteraciones del sistema de forma direccional."),
+              p("Limitaciones conocidas", "H2x"),
+              p("El orden de lectura de PDF multicolumna y el OCR pueden introducir ruido. Algunos archivos del inventario pueden carecer de contenido legible; quedan registrados explícitamente y no generan vectores vacíos. TF-IDF se reconstruye al ejecutar el generador, lo que aumenta el tiempo inicial pero evita artefactos propietarios adicionales. El ground truth oficial no es público: el mini ground truth propio es una aproximación direccional, no una medición de NDCG/F1 reales. El corpus contiene ediciones duplicadas del mismo informe con DOC_ID distinto; a nivel de documento se conservan ambas por trazabilidad."),
               p("Referencias técnicas", "H2x"),
               p("Reto CODEFEST AD ASTRA 2026, Etapa 1; ficha pública de intfloat/multilingual-e5-base (Hugging Face); documentación oficial de FAISS y Sentence Transformers.", "Smallx")]
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -107,6 +107,24 @@ El validador comprueba:
 - 50 consultas ordenadas, tres documentos y diez fragmentos por consulta;
 - compilación de `generador.py` y máximo de ocho páginas del informe.
 
+## Validación de calidad (mini ground truth)
+
+`docs/validacion_manual.md` documenta la revisión humana de las 50 consultas. `docs/mini_gt.json` anota 12 consultas con los documentos esperados (independiente de lo que devuelve el sistema) y se evalúa con:
+
+```powershell
+.venv\Scripts\python.exe src\evaluar_mini_gt.py entrega\resultados.jsonl
+```
+
+Reporta docs@3 (aciertos en el top-3 de documentos) y frags@10 (procedencia del top-10 de fragmentos). Es un proxy direccional para comparar iteraciones, no las métricas oficiales.
+
+## Artefactos publicados
+
+`index.faiss` y `metadata.jsonl` exceden el límite de Git y se publican como GitHub Release (`base-vectorial-v*`). Para reconstituir la entrega sin reindexar:
+
+```bash
+gh release download base-vectorial-v1 -D entrega/base_vectorial/encoder_multilingual-e5-base/
+```
+
 ## Archivos temporales y control de versiones
 
 `work/cache/` contiene extracción normalizada, errores auditables y embeddings intermedios. Puede eliminarse y reconstruirse. El corpus, el índice, la metadata y los resultados están ignorados por Git; compártalos como artefactos de una versión o mediante almacenamiento institucional, no dentro del historial del repositorio.
