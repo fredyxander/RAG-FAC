@@ -1,0 +1,63 @@
+{
+  "_descripcion": "Mini ground truth manual (Día 0 pendiente, anotado el 10/08). Grados: 3=central, 2=relevante, 1=parcial. Anotado contra Indice_Datos_Codefest.xlsx + catálogo DAIO + contenido verificado de fragmentos; independiente de lo que devuelve el sistema. Métrica: un doc del top-3 'acierta' si su grado >= 2.",
+  "q001": {
+    "consulta": "IA para prevenir/detectar/contrarrestar amenazas NBQR",
+    "expected": {"F1-CSET-061": 2, "F1-CSET-098": 2, "F1-CSET-034": 1, "F1-CSET-005": 1},
+    "notas": "Confianza BAJA: el corpus F1 tiene poco contenido directo IA-contra-NBQR; lo más cercano es CSET sobre umbrales CBRN y bioseguridad. Los docs más pertinentes del corpus completo son SIPRI (F3: F3-SIPRI-006, -038, -054, -067, -111), que el filtro por fenómeno del generador EXCLUYE — riesgo documentado."
+  },
+  "q004": {
+    "consulta": "Escasez de talento en IA para defensa",
+    "expected": {"F1-ILIA-006": 3, "F1-ILIA-007": 3, "F1-ILIA-009": 2, "F1-ILIA-008": 2, "F1-ILIA-003": 2, "F1-ILIA-002": 2, "F1-ATLCOUNCIL-118": 2, "F1-ILIA-005": 1},
+    "notas": "Ancla fuerte: ILIA capítulos de talento humano (ediciones es/en duplicadas). ATLCOUNCIL-118 = playbook de talento IA de India."
+  },
+  "q006": {
+    "consulta": "Riesgos operacionales/jurídicos de IA en inteligencia militar sin doctrina",
+    "expected": {"F1-CSET-103": 3, "F1-DAIO-012": 2, "F1-DAIO-014": 2, "F1-DAIO-009": 2, "F1-AIINDEX-003": 1, "F1-AIINDEX-009": 1},
+    "notas": "CSET-103 = riesgos de AI-DSS (contenido verificado). DAIO-012 (Innere Führung/valores), DAIO-014 (Alemania), DAIO-009 (Risky Incrementalism, EE.UU.). El resultado actual devuelve gobernanza ILIA — probablemente incorrecto."
+  },
+  "q008": {
+    "consulta": "Análisis de inteligencia con IA, targeting, enjambres de drones; oportunidades para Colombia",
+    "expected": {"F1-DAIO-023": 3, "F1-CSET-097": 3, "F1-DAIO-015": 2, "F1-DAIO-035": 2, "F1-DAIO-026": 2, "F1-DAIO-030": 1},
+    "notas": "DAIO-023 = Ucrania (uso intensivo de IA/drones), CSET-097 = drones militares de China (verificado), DAIO-015 = China intelligentized warfare, DAIO-035 = Brasil (referente regional), DAIO-026 = Irán (drones). El resultado actual (todo ILIA) es incorrecto."
+  },
+  "q010": {
+    "consulta": "IA para detección/neutralización de drones de actores armados (C-UAS)",
+    "expected": {"F1-DAIO-023": 3, "F1-DAIO-033": 2, "F1-DAIO-030": 2, "F1-DAIO-035": 2, "F1-CSET-097": 1},
+    "notas": "DAIO-023 = Ucrania (counter-UAS), DAIO-033 = Rumania (incursiones de drones, verificado), DAIO-030 = Polonia (frontera este), DAIO-035 = Brasil (sistema anti-drones IACIT, verificado). El resultado actual (tablas ILIA) es incorrecto."
+  },
+  "q015": {
+    "consulta": "Dependencia de semiconductores/hardware para capacidades militares de IA",
+    "expected": {"F1-CSET-076": 3, "F1-ATLCOUNCIL-174": 2, "F1-ATLCOUNCIL-150": 2, "F1-ATLCOUNCIL-001": 2, "F1-AIINDEX-013": 1},
+    "notas": "CSET-076 = semiconductores y seguridad económica (verificado en rank 1 actual). ATLCOUNCIL: Chip Security Act, compute divide, estandarización. CEEEP-047 (chips EE.UU.-China) es F3: fuera del filtro."
+  },
+  "q021": {
+    "consulta": "Implicaciones militares de maniobras RPO",
+    "expected": {"F2-SWF-110": 3, "F2-SWF-108": 3, "F2-SWF-103": 3, "F2-SWF-021": 3, "F2-SWF-017": 3, "F2-SWF-010": 3, "F2-SWF-085": 2, "F2-SWF-096": 1},
+    "notas": "Ancla: fact sheets RPO de SWF 2026 (PDF) y sus gemelos JSON por país (EE.UU., Rusia, China). El resultado actual ya es correcto."
+  },
+  "q025": {
+    "consulta": "Implicaciones de capacidad nuclear antisatélite en órbita",
+    "expected": {"F2-CSIS-137": 3, "F2-SWF-091": 3, "F2-SWF-048": 3, "F2-CSIS-041": 2, "F2-CSIS-004": 2, "F2-CSIS-088": 1, "F2-CSIS-170": 1},
+    "notas": "CSIS-137 = 'The Nuclear Option' (2024, ASAT nuclear ruso). SWF-091/048 = verificación de la prohibición de armas nucleares en órbita. El resultado actual (RPO genérico) falla en rank 1-2."
+  },
+  "q026": {
+    "consulta": "Impacto de pruebas ASAT en desechos orbitales",
+    "expected": {"F2-SWF-027": 3, "F2-SWF-102": 2, "F2-SWF-105": 2, "F2-SWF-107": 2, "F2-SWF-109": 2, "F2-SWF-009": 2, "F2-ESA-028": 2, "F2-ESA-016": 2, "F2-SWF-123": 2, "F2-SWF-124": 2, "F2-SWF-121": 2, "F2-UNOOSA-030": 1, "F2-SWF-082": 1},
+    "notas": "SWF-027 = actualización 2026 de desechos por pruebas ASAT (6904 piezas catalogadas, verificado). Fact sheets DA-ASAT por país + reportes de entorno espacial de ESA. Resultado actual razonable."
+  },
+  "q031": {
+    "consulta": "Cambios doctrinales espaciales de Corea del Norte",
+    "expected": {"F2-SWF-124": 3, "F2-CSIS-142": 2, "F2-SWF-123": 2, "F2-CSIS-136": 2, "F2-SWF-120": 1, "F2-SWF-043": 1, "F2-SWF-116": 1},
+    "notas": "SWF-124 (reporte completo 2026) tiene sección 12.5 'North Korean Counterspace Policy, Doctrine, and Organization'. CSIS Space Threat Assessments anuales tienen capítulo NK. El resultado actual devuelve Japón/resúmenes — débil."
+  },
+  "q042": {
+    "consulta": "Minería ilegal de oro financia GAO/GAOR/GDO en Chocó, Antioquia y Bolívar",
+    "expected": {"F3-CEEEP-020": 3, "F3-MAPPOEA-031": 2, "F3-MAPPOEA-033": 2, "F3-MAPPOEA-034": 2, "F3-MAPPOEA-021": 2, "F3-CEEEP-041": 2, "F3-CEOBS-008": 1, "F3-CEOBS-023": 1},
+    "notas": "CEEEP-020 = 'Minería, seguridad nacional y gobernabilidad'. Informes MAPP/OEA cubren Bajo Cauca/Chocó. Alertas Tempranas de esos departamentos serían centrales pero sus nombres de archivo son opacos (informesNNN) — no anotables sin leer contenido; incertidumbre declarada. CEOBS = minería de oro pero en Sudán (parcial)."
+  },
+  "q047": {
+    "consulta": "Disputa por rutas aéreas y tráfico de narcóticos/armas/contrabando",
+    "expected": {"F3-ALERTAS-225": 3, "F3-ALERTAS-303": 2, "F3-CEEEP-040": 2, "F3-ALERTAS-399": 1, "F3-AMAZONUW-074": 1, "F3-MAPPOEA-032": 1},
+    "notas": "ALERTAS-225 y 303 verificados por contenido (disputa de rutas y tráfico). CEEEP-040 = crimen organizado en triple frontera. AMAZONUW-074 = dataset de economías ilícitas/rutas en la Amazonía (candidato razonable). Nota: el corpus casi no trata rutas AÉREAS específicamente."
+  }
+}
