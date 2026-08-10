@@ -8,7 +8,6 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 Dockerfile text eol=lf
-
 *.pdf binary
 *.faiss binary
 *.xlsx binary
@@ -16,3 +15,5 @@ Dockerfile text eol=lf
 *.jpg binary
 *.jpeg binary
 *.png binary
+*.faiss filter=lfs diff=lfs merge=lfs -text
+*.jsonl filter=lfs diff=lfs merge=lfs -text
