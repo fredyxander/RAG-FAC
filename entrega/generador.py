@@ -202,6 +202,9 @@ def main() -> None:
             for idx in list(fused):
                 if metadata[idx]["fuente"].startswith(("DAIO_", "CSET_")):
                     fused[idx] *= 1.30
+        # La evidencia documental se agrega ANTES del factor de calidad: un chunk de indice o
+        # bibliografia es mal fragmento de salida, pero senala correctamente a su documento.
+        doc_evidence = dict(fused)
         for idx in list(fused):
             fused[idx] *= content_quality_factor(metadata[idx]["texto"])
         fused_rank = sorted(fused, key=lambda i: (-fused[i], i))
@@ -223,8 +226,9 @@ def main() -> None:
             raise RuntimeError(f"{query['query_id']}: solo se obtuvieron {len(fragments)} fragmentos validos")
 
         doc_scores: dict[str, list[float]] = defaultdict(list)
-        for idx in fused_rank[:300]:
-            doc_scores[metadata[idx]["doc_id"]].append(fused[idx])
+        doc_rank = sorted(doc_evidence, key=lambda i: (-doc_evidence[i], i))
+        for idx in doc_rank[:300]:
+            doc_scores[metadata[idx]["doc_id"]].append(doc_evidence[idx])
         aggregate = {doc: max(vals) for doc, vals in doc_scores.items()}
         top_docs = sorted(aggregate, key=lambda d: (-aggregate[d], d))[:3]
         documents = [{"rank": rank, "doc_id": doc_id} for rank, doc_id in enumerate(top_docs, 1)]
