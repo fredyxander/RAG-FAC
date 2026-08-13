@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,25 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_BASE = HERE / "base_vectorial" / "encoder_multilingual-e5-base"
-DEFAULT_QUERIES = HERE.parent / "CORPUS CODEFEST AD ASTRA 2026" / "Extracto_Preguntas_50_v2.pdf"
+# El archivo de consultas viaja junto a la entrega, en esta carpeta y con cualquier nombre.
+CARPETA_CONSULTAS = HERE / "consultas"
+# Rutas de respaldo por nombre; la ultima cubre el repositorio de desarrollo.
+QUERY_CANDIDATES = (
+    HERE / "Extracto_Preguntas_50_v2.pdf",
+    HERE.parent / "CORPUS CODEFEST AD ASTRA 2026" / "Extracto_Preguntas_50_v2.pdf",
+)
+# Encoder local opcional: evita depender de la descarga desde HuggingFace.
+MODELO_LOCAL = HERE / "modelo"
+INICIO = time.perf_counter()
+
+
+def paso(mensaje: str) -> None:
+    """La corrida tarda minutos sin imprimir nada; el silencio es indistinguible de un cuelgue."""
+    print(f"[{time.perf_counter() - INICIO:6.1f}s] {mensaje}", flush=True)
+
+
+def miles(numero: int) -> str:
+    return f"{numero:,}".replace(",", ".")
 QUERY_HINTS = {
     "q001": "CBRN chemical biological radiological nuclear threats artificial intelligence detection prevention defense",
     "q002": "AI-enabled unmanned systems UAV drones military operational effectiveness",
@@ -72,6 +91,52 @@ def read_queries(path: Path) -> list[dict[str, str]]:
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         rows.append({"query_id": match.group(1).lower(), "query": text[match.end():end].strip()})
     return rows
+
+
+def resolver_consultas(indicada: Path | None) -> Path:
+    if indicada is not None:
+        if not indicada.is_file():
+            raise SystemExit(f"No existe el archivo de consultas indicado con --queries: {indicada}")
+        return indicada
+    # El nombre no esta fijado: basta con que haya un unico PDF en consultas/.
+    pdfs = sorted(CARPETA_CONSULTAS.glob("*.pdf")) if CARPETA_CONSULTAS.is_dir() else []
+    if len(pdfs) == 1:
+        return pdfs[0]
+    if len(pdfs) > 1:
+        # Con varios no se adivina: elegir el equivocado falsearia los 50 resultados en silencio.
+        nombres = "\n".join(f"  - {p.name}" for p in pdfs)
+        raise SystemExit(f"Hay varios PDF en {CARPETA_CONSULTAS}:\n{nombres}\nIndique cual usar con --queries.")
+    for candidata in QUERY_CANDIDATES:
+        if candidata.is_file():
+            return candidata
+    rutas = "\n".join(f"  - {c}" for c in (CARPETA_CONSULTAS / "*.pdf", *QUERY_CANDIDATES))
+    raise SystemExit(f"No se encontro el archivo de consultas. Indiquelo con --queries.\nBuscado en:\n{rutas}")
+
+
+def verificar_base(base: Path) -> None:
+    """Falla temprano y con un mensaje legible en vez de reventar dentro de FAISS."""
+    if not base.is_dir():
+        raise SystemExit(f"No existe la base vectorial: {base}")
+    for nombre in ("config.json", "index.faiss", "metadata.jsonl"):
+        ruta = base / nombre
+        if not ruta.is_file():
+            raise SystemExit(f"Falta {nombre} en {base}")
+        # Un clon sin git-lfs deja punteros de texto de ~130 bytes en lugar de los binarios.
+        if ruta.stat().st_size < 4096 and ruta.open("rb").read(64).startswith(b"version https://git-lfs"):
+            raise SystemExit(
+                f"{nombre} es un puntero de Git LFS, no el archivo real.\n"
+                "Descargue los artefactos siguiendo las instrucciones del README."
+            )
+
+
+def resolver_modelo(indicado: Path | None, config: dict[str, Any]) -> str:
+    if indicado is not None:
+        if not indicado.is_dir():
+            raise SystemExit(f"No existe la carpeta de modelo indicada con --model-path: {indicado}")
+        return str(indicado)
+    if MODELO_LOCAL.is_dir():
+        return str(MODELO_LOCAL)
+    return config["model"]
 
 
 def expected_phenomenon(query_id: str) -> int:
@@ -152,38 +217,65 @@ def top_sparse(scores: sparse.spmatrix, n: int) -> list[int]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--queries", type=Path, default=DEFAULT_QUERIES)
+    ap.add_argument("--queries", type=Path, default=None,
+                    help="PDF de consultas. Por defecto se busca junto a la entrega.")
     ap.add_argument("--base", type=Path, default=DEFAULT_BASE)
     ap.add_argument("--output", type=Path, default=HERE / "resultados.jsonl")
     ap.add_argument("--device", choices=["cuda", "cpu"], default=None)
+    ap.add_argument("--model-path", type=Path, default=None,
+                    help="Carpeta local del encoder; por defecto entrega/modelo/ si existe, si no HuggingFace.")
     ap.add_argument("--dense-candidates", type=int, default=1500)
     ap.add_argument("--lexical-candidates", type=int, default=1000)
     args = ap.parse_args()
 
+    queries_path = resolver_consultas(args.queries)
+    verificar_base(args.base)
+
     import faiss
     from sentence_transformers import SentenceTransformer
 
+    # Toda la validacion ocurre antes del trabajo pesado: un error de ruta no debe
+    # descubrirse despues de dos minutos de TF-IDF.
     config = json.loads((args.base / "config.json").read_text(encoding="utf-8"))
+    modelo = resolver_modelo(args.model_path, config)
+    queries = read_queries(queries_path)
+    ids = [q["query_id"] for q in queries]
+    if ids != [f"q{i:03d}" for i in range(1, 51)]:
+        raise SystemExit(
+            f"El archivo de consultas debe contener q001-q050 en orden.\n"
+            f"Archivo leido: {queries_path}\n"
+            f"Se detectaron {len(ids)} consultas: {', '.join(ids[:5])}{' ...' if len(ids) > 5 else ''}"
+        )
+    vacias = [q["query_id"] for q in queries if not q["query"].strip()]
+    if vacias:
+        raise SystemExit(f"Consultas sin texto tras leer {queries_path}: {', '.join(vacias)}")
+    paso(f"Consultas leidas de {queries_path.name}: {len(queries)}")
+
+    paso(f"Leyendo metadata de {args.base / 'metadata.jsonl'}")
     metadata = load_metadata(args.base / "metadata.jsonl")
+    paso(f"Metadata cargada: {miles(len(metadata))} fragmentos")
     index = faiss.read_index(str(args.base / "index.faiss"))
+    paso(f"Indice FAISS cargado: {miles(index.ntotal)} vectores de dimension {index.d}")
     if index.ntotal != len(metadata):
-        raise RuntimeError(f"FAISS contiene {index.ntotal} vectores y metadata {len(metadata)} lineas")
-    queries = read_queries(args.queries)
-    if [q["query_id"] for q in queries] != [f"q{i:03d}" for i in range(1, 51)]:
-        raise ValueError("El archivo debe contener q001-q050 en orden")
+        raise SystemExit(f"FAISS contiene {index.ntotal} vectores y metadata {len(metadata)} lineas")
 
     texts = [m["texto"] for m in metadata]
     phenomena = np.asarray([int(m["fenomeno"]) for m in metadata], dtype=np.int8)
     vectorizer = TfidfVectorizer(strip_accents="unicode", lowercase=True, ngram_range=(1, 2), min_df=2,
                                  max_df=0.98, sublinear_tf=True, max_features=180_000, dtype=np.float32)
+    paso("Ajustando TF-IDF sobre el corpus (etapa mas lenta, alrededor de 2 minutos)")
     lexical_matrix = vectorizer.fit_transform(texts)
-    model = SentenceTransformer(config["model"], device=args.device)
+    paso(f"TF-IDF listo: {miles(lexical_matrix.shape[1])} terminos")
+    paso(f"Cargando encoder {modelo}")
+    model = SentenceTransformer(modelo, device=args.device)
     expanded = [(q["query"] + " " + (QUERY_HINTS.get(q["query_id"], "") + " ") * 2).strip() for q in queries]
     query_texts = [config.get("query_prefix", "query: ") + text for text in expanded]
     query_vectors = model.encode(query_texts, batch_size=16, convert_to_numpy=True, normalize_embeddings=True)
     dense_k = min(index.ntotal, args.dense_candidates * 3)
+    paso(f"Busqueda densa en FAISS (k={miles(dense_k)})")
     dense_scores, dense_ids = index.search(query_vectors.astype("float32"), dense_k)
     lexical_queries = vectorizer.transform(expanded)
+    paso("Fusionando rankings y construyendo la respuesta por consulta")
 
     results = []
     for qi, query in enumerate(queries):
@@ -244,7 +336,7 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8", newline="\n") as fh:
         for row in results: fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"Escritas {len(results)} consultas en {args.output}")
+    paso(f"Escritas {len(results)} consultas en {args.output}")
 
 
 if __name__ == "__main__": main()

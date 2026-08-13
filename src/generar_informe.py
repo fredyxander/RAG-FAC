@@ -170,18 +170,20 @@ def build():
     story += [p("Cada consulta se codifica una sola vez. El ranking denso de FAISS se combina mediante Reciprocal Rank Fusion (k0 = 60) con un ranking TF-IDF de unigramas y bigramas. Esta capa léxica mejora nombres propios, acrónimos, países y códigos; RRF evita comparar escalas incompatibles. Una expansión técnica bilingüe y prioridades de fuente declaradas en el script aportan contexto determinista a las consultas breves."),
               info_table([["Paso","Operación"],
                           ["1","Lectura estricta de q001–q050 y detección del fenómeno según el bloque oficial de consultas."],
-                          ["2","Búsqueda densa en FAISS y post-filtro por metadata fenomeno."],
-                          ["3","Búsqueda TF-IDF sobre el mismo corpus y el mismo post-filtro."],
-                          ["4","Fusión RRF, factor de calidad de contenido y deduplicación por texto normalizado."],
-                          ["5","Agregación documental por la mejor evidencia de cada documento."],
-                          ["6","Emisión de exactamente 3 documentos y 10 fragmentos por consulta."]], [2.0*cm,13.6*cm]),
+                          ["2","Búsqueda densa en FAISS sobre el índice completo, sin filtro previo."],
+                          ["3","Búsqueda TF-IDF sobre el mismo corpus, también sin filtro previo."],
+                          ["4","Fusión RRF y preferencia por fenómeno aplicada como factor multiplicativo, no como filtro."],
+                          ["5","Agregación documental por la mejor evidencia, antes del factor de calidad."],
+                          ["6","Factor de calidad y deduplicación por texto normalizado, solo para los fragmentos."],
+                          ["7","Emisión de exactamente 3 documentos y 10 fragmentos por consulta."]], [2.0*cm,13.6*cm]),
               p("Post-filtros de calidad sobre texto y metadata", "H2x")]
     story += bullets(["<b>Factor de calidad de contenido:</b> penaliza determinísticamente fragmentos cuyo texto es bibliografía o notas al pie (densidad de URLs y marcadores de cita), disclaimers legales, tablas de contenido o texto corrupto de extracción. Opera solo sobre el campo texto y únicamente en la selección de fragmentos: la agregación documental usa la evidencia sin penalizar, porque un chunk de índice o bibliografía es mal fragmento de salida pero señala correctamente a su documento.",
                       "<b>Deduplicación por texto normalizado:</b> el corpus oficial contiene ediciones casi idénticas del mismo informe con DOC_ID distinto (p. ej. ILIA_2023.pdf y ILIA_esp-compressed.pdf); un mismo párrafo no ocupa dos posiciones del top-10.",
-                      "<b>Prioridad de fuente (F1):</b> en consultas de IA militar se aplica un factor 1,30 a los observatorios de defensa DAIO/CSET vía metadata fuente. Compensa el sesgo del componente léxico, que empareja consultas en español casi exclusivamente con documentos en español y subrepresenta la evidencia en inglés."])
+                      "<b>Prioridad de fuente (F1):</b> en consultas de IA militar se aplica un factor 1,30 a los observatorios de defensa DAIO/CSET vía metadata fuente. Compensa el sesgo del componente léxico, que empareja consultas en español casi exclusivamente con documentos en español y subrepresenta la evidencia en inglés.",
+                      "<b>Preferencia por fenómeno:</b> los fragmentos cuyo campo fenomeno no coincide con el de la consulta reciben un factor 0,55. No se descartan: el corpus etiqueta cada documento con un único fenómeno según su carpeta, pero algunos son evidencia legítima para consultas de otro fenómeno, y excluirlos costaba recall."])
     story += [p("Cumplimiento de restricciones", "H2x")]
     story += bullets(["No se usan GPT, LLaMA ni ningún decoder en ingesta, reranking, filtrado o consulta.",
-                      "El filtro por fenómeno y los post-filtros operan exclusivamente sobre vectores, puntuaciones y metadata.",
+                      "La preferencia por fenómeno y los post-filtros operan exclusivamente sobre vectores, puntuaciones y metadata.",
                       "Cada texto de salida contiene como máximo 250 palabras y mantiene su chunk_id original.",
                       "El orden final es determinista ante el mismo corpus, dependencias y modelo."])
     story += [PageBreak()]
