@@ -139,12 +139,10 @@ def dedup_key(text: str) -> str:
     return normalized[:400]
 
 
-def top_sparse(scores: sparse.spmatrix, allowed: np.ndarray, n: int) -> list[int]:
+def top_sparse(scores: sparse.spmatrix, n: int) -> list[int]:
     row = scores.tocsr()
     local_scores = row.data
     local_idx = row.indices
-    mask = allowed[local_idx]
-    local_scores, local_idx = local_scores[mask], local_idx[mask]
     if len(local_idx) == 0: return []
     take = min(n, len(local_idx))
     order = np.argpartition(local_scores, -take)[-take:]
@@ -190,10 +188,9 @@ def main() -> None:
     results = []
     for qi, query in enumerate(queries):
         target = expected_phenomenon(query["query_id"])
-        allowed = phenomena == target
-        dense_rank = [int(i) for i in dense_ids[qi] if i >= 0 and allowed[int(i)]][:args.dense_candidates]
+        dense_rank = [int(i) for i in dense_ids[qi] if i >= 0][:args.dense_candidates]
         lexical_scores = lexical_queries[qi] @ lexical_matrix.T
-        lexical_rank = top_sparse(lexical_scores, allowed, args.lexical_candidates)
+        lexical_rank = top_sparse(lexical_scores, args.lexical_candidates)
         fused = rrf([dense_rank, lexical_rank], weights=[1.35, 1.0])
         # Compensacion del sesgo lexico de idioma: TF-IDF empareja consultas en espanol casi solo con
         # documentos en espanol, subrepresentando los observatorios de defensa en ingles (DAIO/CSET)
@@ -202,6 +199,15 @@ def main() -> None:
             for idx in list(fused):
                 if metadata[idx]["fuente"].startswith(("DAIO_", "CSET_")):
                     fused[idx] *= 1.30
+        # Preferencia por fenomeno, no filtro duro: el corpus etiqueta cada documento con un unico
+        # fenomeno segun su carpeta de origen, pero algunos son evidencia legitima para consultas de
+        # otro fenomeno (p. ej. q001 es CBRN/F1 y el informe SIPRI relevante esta catalogado en F3;
+        # q015 es semiconductores/F1 y CEEEP esta en F3). Excluirlos de raiz les costaba recall
+        # (ver docs/validacion_manual.md). Ahora compiten en desventaja frente a los de su propio
+        # fenomeno en lugar de ser descartados.
+        for idx in list(fused):
+            if phenomena[idx] != target:
+                fused[idx] *= 0.55
         # La evidencia documental se agrega ANTES del factor de calidad: un chunk de indice o
         # bibliografia es mal fragmento de salida, pero senala correctamente a su documento.
         doc_evidence = dict(fused)
